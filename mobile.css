@@ -82,7 +82,6 @@ a,button{touch-action:manipulation}
  .page-workspace .tabs button.active{background:#aa85fa!important;color:#191026!important}
  .page-workspace #content{order:2!important}
  .page-workspace .notes{order:3!important}
- .page-workspace .comm{order:4!important;scroll-margin-top:84px}
  .page-workspace main>.notice{order:5!important}
  .page-workspace .group{margin:18px 0 30px!important}
  .page-workspace .rolelabel{font-size:21px!important;line-height:1.2!important;letter-spacing:-.025em!important;border-left:4px solid #b892ff!important;margin:0 0 15px!important;padding-left:12px!important}
@@ -94,15 +93,10 @@ a,button{touch-action:manipulation}
  .page-workspace .details{padding:15px 17px 20px!important;background:#101015!important}
  .page-workspace .details h4{font-size:13px!important;margin:15px 0 4px!important;color:#c4a5ff!important}
  .page-workspace .details p{font-size:14px!important;line-height:1.65!important;color:#ded9e7!important;margin-bottom:10px!important}
- .page-workspace .milestone,.page-workspace .notes,.page-workspace .comm{background:#15131c!important;border:1px solid #373044!important;border-radius:16px!important;padding:19px!important;margin:22px 0!important}
+ .page-workspace .milestone,.page-workspace .notes{background:#15131c!important;border:1px solid #373044!important;border-radius:16px!important;padding:19px!important;margin:22px 0!important}
  .page-workspace .milestone{border-left:4px solid #a882ef!important}
- .page-workspace .notes h3,.page-workspace .comm h2{font-size:22px!important;margin:0 0 10px!important}
+ .page-workspace .notes h3{font-size:22px!important;margin:0 0 10px!important}
  .page-workspace textarea{min-height:95px!important;background:#0d0d13!important;color:#fff!important;border-radius:13px!important;padding:13px!important;border:1px solid #42394e!important}
- .page-workspace .comm .messages{height:180px;padding:8px 0 12px}
- .page-workspace .comm .message{max-width:92%;min-width:0;width:fit-content;background:#231c31!important;border-radius:15px!important;padding:11px 13px!important;margin:8px 0!important;overflow-wrap:anywhere;color:#f1ebf8!important}
- .page-workspace .comm .message.owner{background:#34234d!important;margin-left:auto!important}
- .page-workspace .comm .message small{display:block;color:#c3b4d8;font-size:11px;margin-bottom:5px}
- .page-workspace #sendmsg{width:100%;margin-top:10px;font-size:15px!important;min-height:48px!important}
  .page-workspace .notes textarea{width:100%!important}
 }
 /* Agreement: large actions, readable contract flow */

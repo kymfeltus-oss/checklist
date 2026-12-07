@@ -409,6 +409,57 @@ class Chat(Base):
         for text in ('', '   ', 'x' * 2001, 5, None):
             self.assertEqual(call('POST', '/api/messages', {'text': text}, cookie=self.client).status, 400)
 
+    def test_paginated_history_and_search_cover_older_records(self):
+        prefix = 'chat-pagination-' + secrets.token_hex(8)
+        with server.db() as c:
+            c.execute("""
+                WITH RECURSIVE fixture(n) AS (
+                    SELECT 0 UNION ALL SELECT n+1 FROM fixture WHERE n<1040
+                )
+                INSERT INTO messages(role,time,text)
+                SELECT 'owner', '2026-01-01T00:00:00+00:00',
+                       ? || CASE WHEN n=0 THEN ' target %_!' ELSE ' other ' END || CAST(n AS TEXT)
+                FROM fixture
+            """, (prefix,))
+            first = c.execute('SELECT MIN(id) FROM messages WHERE text LIKE ?', (prefix+'%',)).fetchone()[0]
+        try:
+            legacy = call('GET', '/api/messages', cookie=self.client).json()
+            self.assertEqual(len(legacy['messages']), 500)
+            latest = call('GET', f'/api/messages?limit=40&read_after={first-1}', cookie=self.client).json()
+            self.assertEqual(latest['unread_count'], 100)
+            self.assertEqual(len(latest['messages']), 40)
+            self.assertEqual(latest['next_before'], latest['messages'][0]['id'])
+            older = call('GET', '/api/messages?limit=40&before='+latest['next_before'], cookie=self.owner).json()
+            self.assertEqual(len(older['messages']), 40)
+            self.assertEqual(int(older['messages'][-1]['id'])+1, int(latest['messages'][0]['id']))
+            delta = call('GET', f'/api/messages?limit=2&after={first-1}&read_after={first-1}', cookie=self.owner).json()
+            self.assertEqual([int(m['id']) for m in delta['messages']], [first, first+1])
+            self.assertEqual(delta['next_after'], str(first+1))
+            self.assertEqual(delta['unread_count'], 0)
+            needle = prefix.upper()+' TARGET %_!'
+            recent_search = call('POST', '/api/messages/search', {'query': needle}, cookie=self.client).json()
+            self.assertEqual(recent_search['messages'], [])
+            self.assertIsNotNone(recent_search['next_before'])
+            older_search = call('POST', '/api/messages/search',
+                                {'query': needle, 'before': recent_search['next_before']}, cookie=self.owner).json()
+            self.assertEqual([m['id'] for m in older_search['messages']], [str(first)])
+            self.assertEqual(older_search['messages'][0]['time'], '2026-01-01T00:00:00+00:00')
+            self.assertEqual(older_search['messages'][0]['role'], 'owner')
+            self.assertEqual(older_search['messages'][0]['text'], prefix+' target %_!0')
+        finally:
+            with server.db() as c:
+                c.execute('DELETE FROM messages WHERE text LIKE ?', (prefix+'%',))
+
+    def test_chat_filters_require_authentication_and_valid_cursors(self):
+        self.assertEqual(call('GET', '/api/messages?limit=1&read_after=0').status, 401)
+        self.assertEqual(call('POST', '/api/messages/search', {'query': 'fixture'}).status, 401)
+        for query in ('limit=101', 'limit=2&limit=3', 'before=1&after=2', 'after=-1',
+                      'before=9223372036854775808', 'read_after=NaN', 'role=owner'):
+            self.assertEqual(call('GET', '/api/messages?'+query, cookie=self.client).status, 400)
+        for body in ({'query': ''}, {'query': 42}, {'query': 'x'*121}, {'query': 'x\0'},
+                     {'query': 'fixture', 'before': '0'}, {'query': 'fixture', 'before': 5}):
+            self.assertEqual(call('POST', '/api/messages/search', body, cookie=self.owner).status, 400)
+
     def test_cron_requires_secret(self):
         self.assertEqual(call('GET', '/api/cron/daily').status, 404)
         self.assertEqual(call('GET', '/api/cron/daily', headers={'Authorization': 'Bearer wrong'}).status, 404)

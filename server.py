@@ -12,7 +12,7 @@ import mail_transport
 import private_documents
 import storage
 import secrets,http.cookies,os,json,hmac,hashlib,threading,time,datetime as dt,re,decimal,io,email.message
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs,urlsplit
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from zoneinfo import ZoneInfo
@@ -27,6 +27,9 @@ COOKIE='__Host-feltus_session' if PRODUCTION else 'feltus_session'
 SESSION_TTL=43200
 LOGIN_WINDOW=900; MAX_ACCOUNT_FAILURES=10; MAX_IP_FAILURES=30
 MAX_BODY=20000; STREAM_CHUNK=1<<20
+CHAT_PAGE_SIZE = 40
+CHAT_SEARCH_WINDOW = 1000
+CHAT_UNREAD_CAP = 100
 AGREEMENT_MODULES=(agreement_legacy,agreement_v7,agreement_archive_v8,agreement)
 CSP=("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
      "font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
@@ -188,6 +191,83 @@ def lookup_session(token):
   row=c.execute('SELECT role FROM sessions WHERE token_hash=? AND expires_utc>?',(hashed(token),stamp(utc_now()))).fetchone()
  return row[0] if row and row[0] in ('owner','client') else None
 
+def chat_cursor(raw, minimum=1):
+ if not isinstance(raw,str) or not re.fullmatch(r'[0-9]{1,19}',raw):
+  raise ValueError('Invalid message cursor')
+ value=int(raw)
+ if not minimum<=value<=2**63-1:
+  raise ValueError('Invalid message cursor')
+ return value
+
+def chat_messages(rows):
+ return [{'id':str(mid),'role':role,'time':when,'text':text} for mid,role,when,text in rows]
+
+def chat_history(c,role,query_string):
+ values=parse_qs(query_string,keep_blank_values=True,max_num_fields=4)
+ if values.keys()-{'before','after','limit','read_after'} or any(len(v)!=1 for v in values.values()):
+  raise ValueError('Invalid message options')
+ if 'before' in values and 'after' in values:
+  raise ValueError('Use one message cursor')
+ limit=chat_cursor(values['limit'][0]) if 'limit' in values else (CHAT_PAGE_SIZE if values else 500)
+ if values and limit>100:
+  raise ValueError('Invalid page size')
+ read_after=chat_cursor(values['read_after'][0],0) if 'read_after' in values else None
+
+ criteria=''
+ params=[]
+ if 'before' in values:
+  criteria='WHERE id < ?'
+  params.append(chat_cursor(values['before'][0]))
+ forward='after' in values
+ if forward:
+  criteria='WHERE id > ?'
+  params.append(chat_cursor(values['after'][0],0))
+ order='ASC' if forward else 'DESC'
+ rows=c.execute(f'SELECT id,role,time,text FROM messages {criteria} ORDER BY id {order} LIMIT ?',
+                (*params,limit+1)).fetchall()
+ more=len(rows)>limit
+ page=rows[:limit]
+ if not forward:
+  page.reverse()
+ result={'role':role,'email_notifications_available':mail_ready(),'messages':chat_messages(page),
+         'next_before':str(page[0][0]) if more and not forward else None,
+         'next_after':str(page[-1][0]) if more and forward else None}
+ if read_after is not None:
+  sender='client' if role=='owner' else 'owner'
+  result['unread_count']=c.execute('''SELECT COUNT(*) FROM (
+   SELECT id FROM messages WHERE id>? AND role=? ORDER BY id LIMIT ?
+  ) AS unread''',(read_after,sender,CHAT_UNREAD_CAP)).fetchone()[0]
+ return result
+
+def chat_search(c,data):
+ query=data.get('query')
+ if not isinstance(query,str) or not 0<len(query.strip())<=120 or '\0' in query:
+  raise ValueError('Enter a search of 1–120 characters')
+ # Search literal text, including wildcard characters, in bounded slices of the conversation.
+ literal=query.strip().replace('!','!!').replace('%','!%').replace('_','!_')
+ before=data.get('before')
+ criteria='WHERE id < ?' if before is not None else ''
+ params=(chat_cursor(before),) if before is not None else ()
+ rows=c.execute(f'''WITH scanned AS (
+  SELECT id,role,time,text FROM messages {criteria} ORDER BY id DESC LIMIT ?
+ ), matches AS (
+  SELECT id,role,time,text FROM scanned
+  WHERE LOWER(text) LIKE LOWER(?) ESCAPE '!' ORDER BY id DESC LIMIT ?
+ )
+ SELECT id,role,time,text,NULL AS scanned_count FROM matches
+ UNION ALL
+ SELECT MIN(id),NULL,NULL,NULL,COUNT(*) FROM scanned''',
+ (*params,CHAT_SEARCH_WINDOW,'%'+literal+'%',CHAT_PAGE_SIZE+1)).fetchall()
+ oldest_scanned,_,_,_,count=next(row for row in rows if row[4] is not None)
+ matches=sorted((row[:4] for row in rows if row[4] is None),reverse=True)
+ page=matches[:CHAT_PAGE_SIZE]
+ next_before=None
+ if len(matches)>CHAT_PAGE_SIZE:
+  next_before=str(page[-1][0])
+ elif count==CHAT_SEARCH_WINDOW:
+  next_before=str(oldest_scanned)
+ return {'messages':chat_messages(reversed(page)),'next_before':next_before}
+
 class Handler(BaseHTTPRequestHandler):
  server_version='FELTUS';sys_version=''
  def end_headers(self):
@@ -254,14 +334,15 @@ class Handler(BaseHTTPRequestHandler):
    c.execute('DELETE FROM login_failures WHERE at_utc<=?',(stamp(utc_now()-dt.timedelta(days=1)),))
   return self.respond(result)
  def do_GET(self):
-  self.path=self.path.split("?",1)[0]
+  self.path,_,query_string=self.path.partition("?")
   # Vercel Cron may call the deployment's own host name; the route is protected by CRON_SECRET instead.
   if self.guard(check_host=self.path!='/api/cron/daily'):return
   if self.path=='/robots.txt':
    body=b'User-agent: *\nDisallow: /\n'
    self.send_response(200);self.send_header('Content-Type','text/plain; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
   if self.path=='/api/cron/daily':return self.cron()
-  if self.path in ("/mobile.css","/mobile.js"):
+  if self.path in ("/mobile.css","/mobile.js","/workspace-chat.css","/workspace-chat.js"):
+   if self.path.startswith('/workspace-chat.') and not self.role():return
    name=self.path[1:]
    body=(ROOT/name).read_bytes()
    self.send_response(200)
@@ -323,7 +404,9 @@ class Handler(BaseHTTPRequestHandler):
      return self.binary(agreement_legacy.pdf(c,len(sigs)==2),'FELTUS-Prior-Agreement.pdf',True)
     except ValueError as e:return self.respond({'error':str(e)},409)
    if self.path=='/api/state':return self.respond({'role':r,'state':state(c),'mail':mail_ready()})
-   if self.path=='/api/messages':return self.respond({'role':r,'email_notifications_available':mail_ready(),'messages':[dict(zip(('role','time','text'),x)) for x in c.execute('SELECT role,time,text FROM (SELECT * FROM messages ORDER BY id DESC LIMIT 500) AS recent ORDER BY id')]})
+   if self.path=='/api/messages':
+    try:return self.respond(chat_history(c,r,query_string))
+    except ValueError:return self.respond({'error':'Invalid message page'},400)
    if self.path=='/api/reporting':
     rows=c.execute('''SELECT id,period_days,period_end,headway_url,states,services,booked,confirmed,completed,canceled,no_shows,zocdoc_spend_cents,zocdoc_bookings,notes,submitted_role,submitted_utc FROM performance_snapshots ORDER BY id DESC LIMIT 24''').fetchall()
     keys=('id','period_days','period_end','headway_url','states','services','booked','confirmed','completed','canceled','no_shows','zocdoc_spend_cents','zocdoc_bookings','notes','submitted_role','submitted_utc')
@@ -366,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
   alert=None
   try:
    n=int(self.headers.get('Content-Length',0));assert 0<n<=MAX_BODY;d=json.loads(self.rfile.read(n));assert isinstance(d,dict)
+   if self.path=='/api/messages/search':
+    with db() as c:return self.respond(chat_search(c,d))
    if self.path.startswith('/api/agreement/') and not ensure_agreement():return self.respond({'error':'Private agreement document is not installed.'},503)
    with LOCK,db() as c:
     c.lock() # one writer at a time across all instances (shared state JSON, audit hash chain)

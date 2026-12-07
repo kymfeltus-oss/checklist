@@ -20,11 +20,10 @@ const NAV=[["workspace", "/workspace", "Project"], ["agreement", "/agreement", "
   const box=document.querySelector('.shell');
   if(box){let welcome=document.createElement('section');welcome.className='mobile-welcome';welcome.innerHTML='<div class="mw-eyebrow">M.R.-Gen-C Psychiatry · Project workspace</div><h1>Your launch.<br><span>In motion.</span></h1><p>Track what matters, review each step, and keep the implementation moving.</p><div class="mw-status" id="mobile-progress">30-day implementation · Progress loading</div>';box.prepend(welcome);
    let overall=document.getElementById('overall');if(overall){const update=()=>{let value=overall.textContent.trim();document.getElementById('mobile-progress').textContent=value?'30-day implementation · '+value+' complete':'30-day implementation · Ready to begin';};new MutationObserver(update).observe(overall,{childList:true,subtree:true,characterData:true});update();}}
-  const chat=document.querySelector('.comm');if(chat)chat.id='messages-section';
-  // Make the message thread feel like an actual conversation, not a generic comment list.
-  // The existing app still escapes and supplies message content.
-  if(location.hash==='#messages-section'){setTimeout(()=>{document.getElementById('messages-section')?.scrollIntoView({block:'start',behavior:'smooth'});},550);}
-  tab.querySelector('a[href$="#messages-section"]').addEventListener('click',e=>{if(location.pathname==='/workspace'){e.preventDefault();document.getElementById('messages-section')?.scrollIntoView({behavior:'smooth',block:'start'});history.replaceState(null,'','#messages-section');tab.querySelectorAll('.mobile-tab').forEach(a=>{a.classList.toggle('active',a.getAttribute('href').endsWith('#messages-section'));});}});
+  tab.querySelector('a[href$="#messages-section"]').addEventListener('click',e=>{
+   e.preventDefault();
+   document.dispatchEvent(new Event('feltus:open-chat'));
+  });
  }
  if(page==='agreement'){
   let frame=document.getElementById('pdf-frame');
