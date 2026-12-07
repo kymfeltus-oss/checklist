@@ -98,7 +98,7 @@ a,button{touch-action:manipulation}
  .page-workspace .milestone{border-left:4px solid #a882ef!important}
  .page-workspace .notes h3,.page-workspace .comm h2{font-size:22px!important;margin:0 0 10px!important}
  .page-workspace textarea{min-height:95px!important;background:#0d0d13!important;color:#fff!important;border-radius:13px!important;padding:13px!important;border:1px solid #42394e!important}
- .page-workspace .comm .messages{min-height:90px;max-height:360px;overflow:auto;padding:8px 0 12px}
+ .page-workspace .comm .messages{height:180px;padding:8px 0 12px}
  .page-workspace .comm .message{max-width:92%;min-width:0;width:fit-content;background:#231c31!important;border-radius:15px!important;padding:11px 13px!important;margin:8px 0!important;overflow-wrap:anywhere;color:#f1ebf8!important}
  .page-workspace .comm .message.owner{background:#34234d!important;margin-left:auto!important}
  .page-workspace .comm .message small{display:block;color:#c3b4d8;font-size:11px;margin-bottom:5px}
