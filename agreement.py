@@ -19,7 +19,7 @@ import agreement_archive_v8 as archived_v8
 import mail_transport
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = (ROOT / 'documents' / 'agreement.pdf').read_bytes()
+SOURCE = (Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents'))) / 'agreement.pdf').read_bytes() if (Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents'))) / 'agreement.pdf').is_file() else b''
 VERSION = hashlib.sha256(SOURCE + b'|v9-new-issuance-owner-first-permitted-preserved-audit').hexdigest()
 CENTRAL = ZoneInfo('America/Chicago')
 NAMES = {'client': 'Micah Craig', 'owner': 'Kym Feltus'}
@@ -61,7 +61,7 @@ def signing_secret():
         if len(supplied) < 32:
             raise RuntimeError('SIGNING_AUDIT_KEY must be at least 32 characters.')
         return supplied.encode()
-    p = ROOT / '.feltus-signing-audit-key'
+    p = Path(os.getenv('FELTUS_DATA_DIR', str(ROOT))) / '.feltus-signing-audit-key'
     if not p.exists():
         value = secrets.token_urlsafe(48)
         try:

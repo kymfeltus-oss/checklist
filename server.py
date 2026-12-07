@@ -7,8 +7,9 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from zoneinfo import ZoneInfo
-ROOT=Path(__file__).resolve().parent; W=json.loads((ROOT/'tasks.json').read_text()); DB=ROOT/'workspace.sqlite3'; OWNER='kymfeltus@gmail.com'; CLIENT='mrgencpsychiatry@gmail.com'
-PORT=int(os.getenv('FELTUS_PORT','8080'))
+ROOT=Path(__file__).resolve().parent; W=json.loads((ROOT/'tasks.json').read_text()); DATA=Path(os.getenv('FELTUS_DATA_DIR', str(ROOT))); DATA.mkdir(parents=True, exist_ok=True); DOCS=Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents'))); DB=DATA/'workspace.sqlite3'; OWNER='kymfeltus@gmail.com'; CLIENT='mrgencpsychiatry@gmail.com'
+PRODUCTION = os.getenv('FELTUS_PRODUCTION', '0') == '1'
+PORT=int(os.getenv('PORT',os.getenv('FELTUS_PORT','8080')))
 DEFAULT={'checks':{},'notes':{},'start':'','blockers':''}; LOCK=threading.RLock(); TZ=ZoneInfo('America/Chicago')
 def db():
  c=sqlite3.connect(DB,timeout=15); c.execute('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, data TEXT)'); c.execute('INSERT OR IGNORE INTO state VALUES(1,?)',(json.dumps(DEFAULT),)); c.execute('CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, role TEXT, time TEXT, text TEXT)'); c.execute('CREATE TABLE IF NOT EXISTS sent (date TEXT, recipient TEXT, PRIMARY KEY(date,recipient))')
@@ -116,6 +117,13 @@ def clean_reporting(data):
 
 SESSIONS={}
 class Handler(BaseHTTPRequestHandler):
+ def end_headers(self):
+  self.send_header('X-Content-Type-Options','nosniff')
+  self.send_header('X-Frame-Options','DENY')
+  self.send_header('Referrer-Policy','no-referrer')
+  self.send_header('Permissions-Policy','camera=(), microphone=(), geolocation=()')
+  if PRODUCTION:self.send_header('Strict-Transport-Security','max-age=31536000; includeSubDomains')
+  super().end_headers()
  def session_token(self):
   try:
    c=http.cookies.SimpleCookie(self.headers.get('Cookie',''));return c['feltus_session'].value
@@ -130,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
   if not r:self.respond({'error':'Sign in required'},401)
   return r
  def cookie_response(self,token,maxage):
-  self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Set-Cookie',f'feltus_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={maxage}');self.end_headers();self.wfile.write(b'{"ok":true}')
+  self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Set-Cookie',f'feltus_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={maxage}' + ('; Secure' if PRODUCTION else ''));self.end_headers();self.wfile.write(b'{"ok":true}')
  def page(self,name):
   self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write((ROOT/name).read_bytes())
  def redirect(self,target):
@@ -171,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
   r=self.role()
   if not r:return
   with db() as c:
+   if self.path.startswith('/api/agreement') or self.path.startswith('/documents/agreement') or self.path in ('/documents/signed.pdf','/documents/prior-v8.pdf','/documents/prior-v7.pdf','/documents/legacy-agreement.pdf'):
+    if not agreement.SOURCE:return self.respond({'error':'Private agreement document is not installed. Contact FELTUS LABS.'},503)
    if self.path=='/api/agreement':return self.respond(agreement.status(c,r))
    if self.path in ('/documents/agreement.pdf','/documents/agreement-download.pdf','/documents/signed.pdf'):
     try:return self.binary(agreement.pdf(c,self.path.endswith('signed.pdf')), 'FELTUS-Signed-Agreement.pdf' if self.path.endswith('signed.pdf') else 'FELTUS-Agreement.pdf',self.path.endswith(('signed.pdf','download.pdf')))
@@ -179,7 +189,9 @@ class Handler(BaseHTTPRequestHandler):
     owner_view=self.path.startswith('/documents/owner-') or (self.path.startswith('/documents/mockups') and r=='owner')
     if owner_view and r!='owner':return self.respond({'error':'Owner access required'},403)
     name='mockups.pdf' if owner_view else 'client-mockups.pdf'
-    return self.binary((ROOT/'documents'/name).read_bytes(),'FELTUS-Owner-Mockups.pdf' if owner_view else 'FELTUS-Client-Mockups.pdf',self.path.endswith('download.pdf'))
+    file=DOCS/name
+    if not file.is_file():return self.respond({'error':'Private mockup PDF not installed.'},503)
+    return self.binary(file.read_bytes(),'FELTUS-Owner-Mockups.pdf' if owner_view else 'FELTUS-Client-Mockups.pdf',self.path.endswith('download.pdf'))
    if self.path=='/documents/prior-v8.pdf':
     try:
      archived=agreement.agreement_archive_v8 if hasattr(agreement,'agreement_archive_v8') else None
@@ -209,7 +221,12 @@ class Handler(BaseHTTPRequestHandler):
     return self.respond({'role':r,'reports':[dict(zip(keys,row)) for row in rows]})
   self.respond({'error':'Not found'},404)
  def do_POST(self):
-  if self.headers.get('Origin') not in (None,f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'):return self.respond({'error':'Forbidden origin'},403)
+  allowed={f'http://127.0.0.1:{PORT}',f'http://localhost:{PORT}'}
+  if PRODUCTION:
+   allowed={f'https://{self.headers.get("Host","")}'}
+   configured=os.getenv('FELTUS_PUBLIC_ORIGIN','').rstrip('/')
+   if configured:allowed.add(configured)
+  if self.headers.get('Origin') not in allowed and not (not PRODUCTION and self.headers.get('Origin') is None):return self.respond({'error':'Forbidden origin'},403)
   if self.path=='/api/login':
    try:
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.respond({'error':'JSON required'},415)
@@ -234,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    n=int(self.headers.get('Content-Length',0));assert 0<n<=20000;d=json.loads(self.rfile.read(n));assert isinstance(d,dict)
    with LOCK,db() as c:
+    if self.path.startswith('/api/agreement/') and not agreement.SOURCE:return self.respond({'error':'Private agreement document is not installed.'},503)
     if self.path in ('/api/agreement/prepare','/api/agreement/reviewed','/api/agreement/request-code','/api/agreement/sign','/api/agreement/resend-signed'):
      meta={'remote_addr':self.client_address[0],'user_agent':self.headers.get('User-Agent','')[:250]}
      try:
@@ -296,4 +314,9 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
  if not all(os.getenv(x) for x in ('OWNER_PASSWORD','CLIENT_PASSWORD')):raise SystemExit('Set OWNER_PASSWORD and CLIENT_PASSWORD before starting.')
  if os.environ['OWNER_PASSWORD']==os.environ['CLIENT_PASSWORD']:raise SystemExit('Use different passwords.')
- db().close();threading.Thread(target=reminders,daemon=True).start();threading.Thread(target=message_alert_worker,daemon=True).start();print(f'Workspace: http://127.0.0.1:{PORT}',flush=True);ThreadingHTTPServer(('127.0.0.1',PORT),Handler).serve_forever()
+ if PRODUCTION and not os.getenv('SIGNING_AUDIT_KEY'):
+  raise SystemExit('SIGNING_AUDIT_KEY must be configured before production use.')
+ db().close();threading.Thread(target=reminders,daemon=True).start();threading.Thread(target=message_alert_worker,daemon=True).start()
+ bind='0.0.0.0' if PRODUCTION else '127.0.0.1'
+ print(f'Workspace listening on {bind}:{PORT}',flush=True)
+ ThreadingHTTPServer((bind,PORT),Handler).serve_forever()

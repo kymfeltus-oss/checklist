@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: feltus-checklist
+    runtime: python
+    plan: starter
+    region: ohio
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /
+    autoDeployTrigger: off
+    disk:
+      name: workspace-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: FELTUS_PRODUCTION
+        value: '1'
+      - key: FELTUS_DATA_DIR
+        value: /var/data
+      - key: FELTUS_DOCUMENTS_DIR
+        value: /var/data/documents
+      - key: OWNER_PASSWORD
+        sync: false
+      - key: CLIENT_PASSWORD
+        sync: false
+      - key: SIGNING_AUDIT_KEY
+        sync: false
