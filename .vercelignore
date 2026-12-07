@@ -1,0 +1,24 @@
+# Never upload private records, secrets or local tooling to Vercel.
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.sqlite3-*
+*.db
+.feltus-signing-audit-key*
+*backup*
+documents/
+*.pdf
+*.pem
+*.key
+*.p12
+*.pfx
+__pycache__/
+.venv/
+venv/
+tests/
+scripts/
+start_local.ps1
+render.yaml
+DEPLOYMENT_README.md
+README.txt

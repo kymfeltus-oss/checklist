@@ -1,0 +1,14 @@
+[project]
+name = "feltus-private-workspace"
+version = "11.1.0"
+description = "FELTUS LABS private implementation workspace (owner/client)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pymupdf>=1.24.2",
+    "tzdata",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[tool.vercel]
+# One WSGI entrypoint serves every route, so authentication is checked in one place.
+entrypoint = "server:app"

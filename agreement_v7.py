@@ -3,8 +3,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import agreement_legacy as legacy
 ROOT=Path(__file__).resolve().parent
-SOURCE=(Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents')))/'agreement.pdf').read_bytes() if (Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents')))/'agreement.pdf').is_file() else b''
-VERSION=hashlib.sha256(SOURCE+b'|v7-client-signature-effective-date').hexdigest()
+import private_documents
+SOURCE=b'';VERSION=''
+def _bind(source=None):
+ global SOURCE,VERSION
+ SOURCE=private_documents.initial('agreement.pdf') if source is None else source
+ VERSION=hashlib.sha256(SOURCE+b'|v7-client-signature-effective-date').hexdigest()
+_bind()
 TZ=ZoneInfo('America/Chicago')
 NAMES={'owner':'Kym Feltus','client':'Micah Craig'}
 CONSENT='I reviewed the complete agreement including Exhibit A, consent to electronic records and signatures, and intend my typed name to be my signature. The effective date is the Central Time calendar date of the client signature; the provider signs afterward.'

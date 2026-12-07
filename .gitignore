@@ -18,3 +18,4 @@ documents/
 *.p12
 *.pfx
 .DS_Store
+.vercel/

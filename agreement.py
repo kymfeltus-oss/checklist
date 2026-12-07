@@ -17,10 +17,21 @@ import agreement_legacy as legacy
 import agreement_v7 as old
 import agreement_archive_v8 as archived_v8
 import mail_transport
+import private_documents
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = (Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents'))) / 'agreement.pdf').read_bytes() if (Path(os.getenv('FELTUS_DOCUMENTS_DIR', str(ROOT/'documents'))) / 'agreement.pdf').is_file() else b''
-VERSION = hashlib.sha256(SOURCE + b'|v9-new-issuance-owner-first-permitted-preserved-audit').hexdigest()
+SOURCE = b''
+VERSION = ''
+
+
+def _bind(source=None):
+    """Load the private source agreement (Postgres in production, ./documents locally)."""
+    global SOURCE, VERSION
+    SOURCE = private_documents.initial('agreement.pdf') if source is None else source
+    VERSION = hashlib.sha256(SOURCE + b'|v9-new-issuance-owner-first-permitted-preserved-audit').hexdigest()
+
+
+_bind()
 CENTRAL = ZoneInfo('America/Chicago')
 NAMES = {'client': 'Micah Craig', 'owner': 'Kym Feltus'}
 EMAIL = {'client': 'mrgencpsychiatry@gmail.com', 'owner': 'kymfeltus@gmail.com'}
@@ -61,6 +72,8 @@ def signing_secret():
         if len(supplied) < 32:
             raise RuntimeError('SIGNING_AUDIT_KEY must be at least 32 characters.')
         return supplied.encode()
+    if os.getenv('VERCEL') or os.getenv('DATABASE_URL') or os.getenv('POSTGRES_URL'):
+        raise RuntimeError('SIGNING_AUDIT_KEY must be configured as a secret environment variable.')
     p = Path(os.getenv('FELTUS_DATA_DIR', str(ROOT))) / '.feltus-signing-audit-key'
     if not p.exists():
         value = secrets.token_urlsafe(48)

@@ -11,6 +11,14 @@ Requires Python and the source agreement/mockup PDFs stored **privately**, outsi
 3. Run `./start_local.ps1` in PowerShell to provide the two login passwords and optionally configure Resend email delivery.
 4. Open `http://127.0.0.1:8080`.
 
+Run the tests with `py -3.12 -m unittest discover -s tests -v`.
+
+## Vercel
+
+The same code runs on Vercel with Postgres storage, database sessions and Vercel Cron. See
+[VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md) for setup, blockers and pre-launch checks. Nothing
+has been deployed. `render.yaml` and `DEPLOYMENT_README.md` describe the earlier Render option.
+
 ## Security
 
 This is a local prototype, **not production-ready**. The application should not be publicly hosted without authentication, secret management, server security and independent review of electronic-signature practices. Do not enter patient information or protected health information.
