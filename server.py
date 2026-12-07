@@ -5,6 +5,7 @@ Runs two ways with the same request handler:
 * on Vercel: the WSGI ``app`` at the bottom of this file (Postgres, Vercel Cron)
 """
 import agreement
+import dashboard_data
 import agreement_archive_v8
 import agreement_legacy
 import agreement_v7
@@ -366,7 +367,9 @@ class Handler(BaseHTTPRequestHandler):
    if self.path in ("/login","/login.html"):return self.redirect("/")
    return self.page(self.path[1:]+".html") if self.session_role() else self.redirect("/")
   if self.path=="/":
-   return self.redirect("/workspace") if self.session_role() else self.page("login.html")
+   return self.redirect("/dashboard") if self.session_role() else self.page("login.html")
+  if self.path=="/dashboard":
+   return self.page("dashboard.html") if self.session_role() else self.redirect("/")
   if self.path in ("/workspace","/index.html"):
    return self.page("index.html") if self.session_role() else self.redirect("/")
   r=self.role()
@@ -403,6 +406,7 @@ class Handler(BaseHTTPRequestHandler):
      if not sigs:return self.respond({'error':'No earlier signature record'},404)
      return self.binary(agreement_legacy.pdf(c,len(sigs)==2),'FELTUS-Prior-Agreement.pdf',True)
     except ValueError as e:return self.respond({'error':str(e)},409)
+   if self.path=='/api/dashboard':return self.respond(dashboard_data.summary(c,r,W,mail_ready()))
    if self.path=='/api/state':return self.respond({'role':r,'state':state(c),'mail':mail_ready()})
    if self.path=='/api/messages':
     try:return self.respond(chat_history(c,r,query_string))
